@@ -1,0 +1,6 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# "src" mirrors the root of the Lambda ZIP, where the modules sit side by side.
+pythonpath = ["src", ".", "scripts", "examples", "tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = ["default"]

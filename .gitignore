@@ -1,0 +1,18 @@
+# environments and caches
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# generated output
+build/
+cdk.out/
+evidence/
+*-Review-Packet.md
+
+# never commit configuration that could hold credentials
+.env
+.env.*
+*.pem
+credentials
+cdk.context.json

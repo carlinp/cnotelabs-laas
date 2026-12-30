@@ -1,0 +1,23 @@
+# Everything needed to run the tests: the runtime pins plus test tools.
+-r src/requirements.txt
+certifi==2026.11.20
+cffi==2.1.1
+charset-normalizer==3.5.3
+colorama==0.4.6 ; sys_platform == "win32"
+cryptography==51.0.1
+docker==7.2.0
+idna==3.22
+iniconfig==2.3.1
+MarkupSafe==3.0.4
+moto==5.2.7                   # direct
+packaging==26.4
+pluggy==1.7.0
+py-partiql-parser==0.6.3
+pycparser==3.12
+Pygments==2.21.1
+pytest==9.2.0                 # direct
+pywin32==312 ; sys_platform == "win32"
+requests==2.34.2
+responses==0.26.3
+Werkzeug==3.1.9
+xmltodict==1.1.1

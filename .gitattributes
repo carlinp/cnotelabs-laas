@@ -1,0 +1,2 @@
+# LF everywhere: the ZIP digest depends on source bytes, so checkouts must agree.
+* text=auto eol=lf

@@ -1,0 +1,16 @@
+# Runtime dependencies, fully pinned. The same versions run in the local tests
+# and in the Lambda ZIP. Lines marked "direct" are imported by our code.
+boto3==1.45.10                # direct
+botocore==1.45.10             # direct
+jmespath==1.1.0
+probableparsing==0.0.1
+python-crfsuite==0.9.12
+python-dateutil==4.0.0
+PyYAML==6.0.5
+RapidFuzz==4.0.1              # direct
+s3transfer==0.19.5
+tzdata==2026.6
+urllib3==2.8.1
+usaddress==0.5.16
+usaddress-scourgify==0.7.1    # direct
+yaml-config==0.1.5
