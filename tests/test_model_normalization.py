@@ -18,7 +18,7 @@ from location_model import (
     SubmittedAddress,
 )
 from normalization import MAX_LENGTHS, NORMALIZATION_VERSION, standardize
-from support import submitted
+from support import LOOKALIKE_SPELLINGS, lookalike_address, submitted
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -139,9 +139,24 @@ def test_canonical_text_and_fingerprint_are_pinned():
 
 def test_normalization_version_names_the_installed_libraries():
     assert NORMALIZATION_VERSION == (
-        f"guard-1/scourgify-{version('usaddress-scourgify')}"
+        f"guard-2/scourgify-{version('usaddress-scourgify')}"
         f"/usaddress-{version('usaddress')}"
     )
+
+
+@pytest.mark.parametrize(
+    ("changes", "digest"),
+    [
+        ({"address2": None}, "1da29acd38c6171cf6454777f337df27b7682e950c2acc0b55d2c16dc92a53de"),
+        ({"address1": "12-34 N Example Ave"}, "7a94cf427398bf1e1ff15d3e899f8b8606dc9bfd290d763133cd51db30ad249d"),
+        ({"address1": "123 1/2 Example St"}, "6ce5be3a2c91aca2839eea2e9f28efcafa3367cda37187282d9f83fed29dfd66"),
+        ({"address2": "Unit 04", "postal_code": "00501-0001"}, "19beff26756ca14eb3358798e22d87c60fe78ef71d64dec20c1538a1d00cd8bc"),
+        ({"address1": "123 Example\u00a0St"}, "91f146bfb8cbf3c168dedb6bbec752a78b437d2e99cb9d6782bc5ea3a1517f30"),
+    ],
+)
+def test_fingerprints_from_guard_1_are_unchanged(changes, digest):
+    """Recorded by running the D001 code, before accents were refused."""
+    assert identity_of(**changes).digest == digest
 
 
 def test_field_boundaries_are_part_of_the_identity():
@@ -188,9 +203,12 @@ def test_equivalent_spellings_share_an_identity(variant):
     assert identity_of(**variant) == identity_of()
 
 
-def test_accents_and_inner_apostrophes_are_folded_by_policy():
-    assert standardize(submitted(address1="123 Peña St")).street == "123 PENA ST"
-    assert standardize(submitted(address1="123 O'Brien St")).street == "123 OBRIEN ST"
+def test_accents_and_inner_apostrophes_are_refused_by_policy():
+    # Until guard-2 these were folded to "123 PENA ST" and "123 OBRIEN ST".
+    with pytest.raises(InvalidAddressError):
+        standardize(submitted(address1="123 Peña St"))
+    with pytest.raises(InvalidAddressError):
+        standardize(submitted(address1="123 O'Brien St"))
 
 
 def test_blank_address2_means_no_unit():
@@ -212,6 +230,7 @@ def test_leading_zeros_survive():
         ({"address2": "Apt 4B"}, {"address2": None}),
         ({"address2": "Apt 4B"}, {"address2": "Unit 4B"}),
         ({"address2": "Unit 4"}, {"address2": "Unit 04"}),
+        ({"address1": "123 Example St"}, {"address1": "124 Example St"}),
         ({"address1": "12-34 Example St"}, {"address1": "1234 Example St"}),
         ({"address1": "123 1/2 Example St"}, {"address1": "123 Example St"}),
         ({"address1": "123A Example St"}, {"address1": "123 Example St"}),
@@ -232,6 +251,37 @@ def test_distinct_addresses_have_distinct_identities(left, right):
 
 
 # -- input that must be refused ---------------------------------------------
+
+
+@pytest.mark.parametrize(("field", "refused", "plain"), LOOKALIKE_SPELLINGS)
+def test_lookalike_is_refused_and_its_plain_spelling_accepted(field, refused, plain):
+    standardize(submitted(**lookalike_address(field, plain)))
+    with pytest.raises(InvalidAddressError) as caught:
+        standardize(submitted(**lookalike_address(field, refused)))
+    assert caught.value.field == field
+    assert refused not in str(caught.value)
+
+
+@pytest.mark.parametrize("mark", ["'", "`", "´", "‘", "’", "ʼ", "′", "＇"])
+@pytest.mark.parametrize(
+    ("field", "template"),
+    [
+        ("address1", "123 O{}Brien St"),
+        ("address1", "123 {}Example St"),
+        ("address1", "123 Example{} St"),
+        ("address2", "Apt 4{}B"),
+        ("city", "Example{}s City"),
+    ],
+)
+def test_every_apostrophe_style_is_refused(field, template, mark):
+    with pytest.raises(InvalidAddressError):
+        standardize(submitted(**{field: template.format(mark)}))
+
+
+def test_compatibility_letter_is_refused():
+    # NFD turns the Kelvin sign into an ordinary K without any combining mark.
+    with pytest.raises(InvalidAddressError):
+        standardize(submitted(address2="Apt \u212a1"))
 
 
 @pytest.mark.parametrize(

@@ -90,7 +90,7 @@ stored:
     "country": "US"
   },
   "identity_version": "v1",
-  "normalization_version": "guard-1/scourgify-0.7.1/usaddress-0.5.16",
+  "normalization_version": "guard-2/scourgify-0.7.1/usaddress-0.5.16",
   "candidate_discovery": {
     "status": "COMPLETE",
     "advisory": true,
@@ -133,6 +133,10 @@ address. Neither one reads or writes the table.
 
 Limits: 4,096 bytes per body; 100 characters for `address1`, 60 for `address2`
 and 50 for `city`. Only the 50 states and DC are supported.
+
+Addresses containing accents or apostrophes, such as `Peña` or `O'Brien`, get a
+422. Those are real names. This version refuses them because it cannot tell
+whether the plain spelling is the same place. See [docs/design.md](docs/design.md).
 
 ## What is stored
 

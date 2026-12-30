@@ -74,10 +74,34 @@ Rules worth knowing:
 - **Case, spacing, final periods and separating commas** do not matter.
 - **Abbreviations** follow the library's tables: `Street`/`ST`, `Suite`/`STE`,
   `North`/`N`.
-- **Accents and inner apostrophes** are folded: `Peña`/`PENA`,
-  `O'Brien`/`OBRIEN`. In units they are rejected, because `A'B` is not `AB`.
+- **Accents and apostrophes** are refused in every field, including units
+  written inside `address1`. See below.
+- **Initials** lose their periods in streets and cities: `N.E.`/`NE`. In units
+  they are refused, because `A.B.` may not be `AB`.
 - **ZIP+4** is part of the identity. `32601` and `32601-1234` are different.
 - **Hyphens, slashes and decimals** are kept: `12-34` is not `1234`.
+
+### Why accents and apostrophes are refused
+
+The first version (`guard-1`) removed accents before splitting the text into
+tokens. `APT 4Ḃ` became `APT 4B` *before* `_verify_nothing_lost` saw it, so the
+check compared the damaged text with itself and passed. Two different units got
+one ID. Accents and apostrophes in street and city names were also removed, on
+purpose, but nothing we have shows that `Peña` and `Pena` are the same street.
+
+Now `_to_ascii_upper` looks at the original characters and refuses anything that
+is not ASCII, except spacing such as a no-break space. No token may contain an
+apostrophe. We do not offer the plain spelling as a match, because that would
+be the same guess.
+
+This is a limit of the lab, not a claim about real names.
+
+**Why the identity version is still v1.** This change only refuses more input.
+Every address that is still accepted has the same canonical text and the same
+fingerprint. Nothing was ever deployed, so no stored location used the old rule.
+`NORMALIZATION_VERSION`, saved with each location, went from `guard-1` to
+`guard-2`. Once real data exists, a change like this needs a new identity version
+and a migration plan.
 
 When unsure, v1 keeps addresses apart or rejects them. Two IDs for one place can
 be reconciled later. One ID for two places has already mixed up their data.
@@ -189,7 +213,10 @@ addresses, request bodies, exception messages or tracebacks.
   `Saint` and `St`. There is no merge process.
 - **Some real addresses are rejected**: PO boxes, rural routes, intersections,
   units without a designator (`Rear`), numbered streets without a suffix
-  (`5 Ave`), and city names containing digits.
+  (`5 Ave`), city names containing digits, and any name with an accent or an
+  apostrophe.
+- **Callers may work around a refusal** by typing `Pena` for `Peña`. The service
+  then stores what they typed and cannot know that anything was changed.
 - **City, state and ZIP are not cross-checked.**
 - **The parser is statistical.** A checked result can still be labeled oddly:
   `123 South West Example St` becomes `123 S WEST EXAMPLE ST`. No text is lost,

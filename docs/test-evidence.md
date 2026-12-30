@@ -5,19 +5,43 @@ Recorded December 30, 2026 on Windows 11 (AMD64) with Python 3.12.10, pytest
 
 ## Result
 
-`.\scripts\test.ps1`: **213 passed, 0 failed, 0 skipped.**
+`.\scripts\test.ps1`: **304 passed, 0 failed, 0 skipped.**
+Before the accent correction there were 213.
 
 | File | Tests | What does the work |
 |---|---|---|
-| `test_model_normalization.py` | 88 | Real scourgify and usaddress |
+| `test_model_normalization.py` | 157 | Real scourgify and usaddress |
 | `test_matching.py` | 4 | Real RapidFuzz |
 | `test_repository.py` | 40 | moto; botocore Stubber for one request-shape test |
 | `test_resolver.py` | 19 | In-memory test double; moto where storage matters |
-| `test_handler.py` | 46 | Real handler and normalizer, on moto |
+| `test_handler.py` | 68 | Real handler and normalizer, on moto |
 | `test_stack.py` | 8 | Real CDK synthesis, with a placeholder ZIP |
 | `test_package.py` | 8 | The real ZIP, inspected but not run |
 
+## The accent and apostrophe correction (`guard-2`)
+
+**The tests fail without the fix.** Run against the old source, 21 tests in
+`test_model_normalization.py` and 16 in `test_handler.py` failed. In the handler
+tests, `Apt 4Ḃ` was answered with the location ID of `Apt 4B`.
+
+**Two existing expectations changed.** No test was removed or skipped.
+
+| Test | Before | Now |
+|---|---|---|
+| `test_accents_and_inner_apostrophes_are_folded_by_policy`, renamed `..._are_refused_by_policy` | `123 Peña St` gives `123 PENA ST`; `123 O'Brien St` gives `123 OBRIEN ST` | Both raise `InvalidAddressError` |
+| `test_normalization_version_names_the_installed_libraries` | Starts with `guard-1/` | Starts with `guard-2/` |
+
+**Nothing else moved.** 40,000 random addresses went through the old and new
+code. Both accepted 5,285, with identical canonical text. Both refused 18,009.
+Only the new code refused 16,706, and every one contained an accent, an
+apostrophe or another non-ASCII character. It accepted nothing the old code
+refused. `test_fingerprints_from_guard_1_are_unchanged` pins five examples.
+
 ## Other checks
+
+Repeated with `guard-2`: skipping `_verify_nothing_lost` (still 7 failures), the
+repeat build, and synthesis with `python app.py`. In the template, only the line
+naming the ZIP changed. The other results below were recorded with `guard-1`.
 
 **Deliberate breakage.** Each change was made in a copy, and tests caught it.
 

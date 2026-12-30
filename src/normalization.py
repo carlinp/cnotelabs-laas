@@ -36,7 +36,9 @@ from location_model import (
 
 # Any change to these library versions, or to the rules below, can change
 # canonical text. That requires a new IDENTITY_VERSION, not an edit to "v1".
-NORMALIZATION_VERSION = "guard-1/scourgify-0.7.1/usaddress-0.5.16"
+# guard-2 kept v1 because nothing was ever deployed, and because it only refuses
+# more input: every address it still accepts has the same canonical text.
+NORMALIZATION_VERSION = "guard-2/scourgify-0.7.1/usaddress-0.5.16"
 
 MAX_LENGTHS = {
     "address1": 100,
@@ -53,7 +55,6 @@ _UNIT_DESIGNATORS = frozenset(OCCUPANCY_TYPE_ABBREVIATIONS) | frozenset(
 )
 
 _INITIALISM = re.compile(r"(?:[A-Z]\.){2,}")  # N.E. or P.O.
-_INNER_APOSTROPHE = re.compile(r"(?<=[A-Z])'(?=[A-Z])")  # O'BRIEN
 # Letters and digits, optionally joined by a single hyphen, slash or decimal
 # point. The hyphen in 12-34 is significant and survives.
 _STREET_TOKEN = re.compile(r"[A-Z0-9]+(?:[-/][A-Z0-9]+|(?<=[0-9])\.[0-9]+)*")
@@ -65,10 +66,10 @@ _UNSAFE = "contains characters or punctuation that cannot be interpreted safely"
 def standardize(submitted: SubmittedAddress) -> StandardizedAddress:
     """Validate and normalize an address, raising InvalidAddressError if unsafe."""
     _check_lengths(submitted)
-    country = _fold(submitted.country, "country")
+    country = _to_ascii_upper(submitted.country, "country")
     if country != SUPPORTED_COUNTRY:
         raise InvalidAddressError("country", "only country US is supported")
-    state = _fold(submitted.state, "state")
+    state = _to_ascii_upper(submitted.state, "state")
     if state not in SUPPORTED_STATES:
         raise InvalidAddressError(
             "state", "must be the two-letter code of a US state or DC"
@@ -100,31 +101,32 @@ def _check_lengths(submitted: SubmittedAddress) -> None:
             raise InvalidAddressError(name, "must not be blank")
 
 
-def _fold(text: str, field: str) -> str:
-    """Uppercase and remove accents, leaving only ASCII.
+def _to_ascii_upper(text: str, field: str) -> str:
+    """Uppercase and tidy spacing, refusing accents instead of removing them.
 
-    NFD splits "ñ" into "n" plus a combining mark, which is then dropped. The
-    more aggressive NFKD is avoided on purpose: it rewrites "123½" as "1231/2",
-    which is a different house number.
+    Dropping the mark from "4Ḃ" would leave "4B", another apartment, and no
+    later step could tell. This must therefore see the original characters:
+    no Unicode normalization first, and no upper(), which turns "ß" into "SS".
     """
     if any(unicodedata.category(char).startswith("C") for char in text):
         raise InvalidAddressError(field, "contains control characters")
-    decomposed = unicodedata.normalize("NFD", text)
-    folded = "".join(char for char in decomposed if not unicodedata.combining(char))
-    folded = " ".join(folded.split())
-    if not folded.isascii():
+    text = " ".join(text.split())  # also turns a no-break space into a space
+    if not text.isascii():
         raise InvalidAddressError(field, _UNSAFE)
-    return folded.upper()
+    return text.upper()
 
 
 def _clean_word(word: str) -> str:
-    """Drop punctuation that carries no meaning: ST. -> ST, O'BRIEN -> OBRIEN."""
+    """Drop periods that carry no meaning: ST. -> ST, N.E. -> NE.
+
+    Apostrophes stay, and no token pattern allows one, so O'BRIEN is refused.
+    """
     word = _INITIALISM.sub(lambda match: match[0].replace(".", ""), word)
-    return _INNER_APOSTROPHE.sub("", word).removesuffix(".")
+    return word.removesuffix(".")
 
 
 def _city_tokens(city: str) -> list[str]:
-    tokens = [_clean_word(word) for word in _fold(city, "city").split()]
+    tokens = [_clean_word(word) for word in _to_ascii_upper(city, "city").split()]
     if not all(_CITY_TOKEN.fullmatch(token) for token in tokens):
         raise InvalidAddressError("city", _UNSAFE)
     return tokens
@@ -134,7 +136,7 @@ def _street_tokens(text: str, field: str) -> list[tuple[str, str]]:
     """Split a line into (written, cleaned) pairs, rejecting unclear tokens."""
     # A comma is a separator only when a space or the end follows it, so
     # "1,234" stays intact here and is rejected below.
-    spaced = re.sub(r",(?= |$)", " ", _fold(text, field)).replace("#", " # ")
+    spaced = re.sub(r",(?= |$)", " ", _to_ascii_upper(text, field)).replace("#", " # ")
     if spaced.rstrip().endswith("#"):
         raise InvalidAddressError(field, "has a unit marker with no unit after it")
     pairs: list[tuple[str, str]] = []
@@ -213,7 +215,7 @@ def _verify_nothing_lost(
         if after not in (before, _LINE_ABBREVIATIONS.get(before)):
             raise InvalidAddressError("address1", "could not be standardized safely")
     for (written, before), after in zip(unit_in, unit_out, strict=True):
-        # Unit identifiers are short and dense, so A'B must not become AB.
+        # Unit identifiers are short and dense, so A.B. must not become AB.
         if written.removesuffix(".") != before or after not in (
             before,
             OCCUPANCY_TYPE_ABBREVIATIONS.get(before),

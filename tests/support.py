@@ -14,6 +14,45 @@ from resolver import CandidatePage, Claim, TimeLeft
 TABLE_NAME = "laas-test"
 INDEX_NAME = "GSI1"
 
+# (field, spelling that must be refused, the plain ASCII spelling it must never
+# be mistaken for). Escapes are used because "\u00f1" and "n\u0303" look the same
+# on screen. The first is one composed character, the second is a letter
+# followed by a combining mark.
+LOOKALIKE_SPELLINGS = [
+    # units on their own line
+    ("address2", "Apt 4\u1e02", "Apt 4B"),
+    ("address2", "Apt 4B\u0307", "Apt 4B"),
+    ("address2", "Apt \u00d11", "Apt N1"),
+    ("address2", "Apt N\u03031", "Apt N1"),
+    ("address2", "Apt A'B", "Apt AB"),
+    ("address2", "Apt A\u2019B", "Apt AB"),
+    # units written inside address1
+    ("address1", "123 Example St Apt 4\u1e02", "123 Example St Apt 4B"),
+    ("address1", "123 Example St Apt 4B\u0307", "123 Example St Apt 4B"),
+    ("address1", "123 Example St Apt \u00d11", "123 Example St Apt N1"),
+    ("address1", "123 Example St Apt N\u03031", "123 Example St Apt N1"),
+    ("address1", "123 Example St Apt A'B", "123 Example St Apt AB"),
+    ("address1", "123 Example St Apt A\u2019B", "123 Example St Apt AB"),
+    # street names
+    ("address1", "123 Pe\u00f1a St", "123 Pena St"),
+    ("address1", "123 Pen\u0303a St", "123 Pena St"),
+    ("address1", "123 O'Brien St", "123 OBrien St"),
+    ("address1", "123 O\u2019Brien St", "123 OBrien St"),
+    # cities
+    ("city", "Pe\u00f1asco", "Penasco"),
+    ("city", "Pen\u0303asco", "Penasco"),
+    ("city", "Coeur d'Alene", "Coeur dAlene"),
+    ("city", "Coeur d\u2019Alene", "Coeur dAlene"),
+    # codes, which must not become valid by losing an accent
+    ("state", "F\u013d", "FL"),
+    ("country", "\u00daS", "US"),
+]
+
+
+def lookalike_address(field: str, value: str) -> dict[str, str]:
+    """Changes to a valid address; a unit inside address1 replaces address2."""
+    return {field: value} | ({"address2": ""} if field == "address1" else {})
+
 
 def submitted(**changes: Any) -> SubmittedAddress:
     """A valid synthetic address, with any fields overridden."""

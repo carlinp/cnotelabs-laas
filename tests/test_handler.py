@@ -11,7 +11,15 @@ import location_resolver
 from errors import IntegrityError
 from repository import DynamoLocationRepository
 from resolver import LocationResolver
-from support import INDEX_NAME, TABLE_NAME, canceled, client_error, submitted
+from support import (
+    INDEX_NAME,
+    LOOKALIKE_SPELLINGS,
+    TABLE_NAME,
+    canceled,
+    client_error,
+    lookalike_address,
+    submitted,
+)
 
 ADDRESS = {
     "address1": "123 Example Street",
@@ -173,6 +181,38 @@ def test_unsupported_addresses_are_422_and_touch_nothing(call, spy, changes, fie
     assert status == 422
     assert (body["error"]["code"], body["error"]["field"]) == ("INVALID_ADDRESS", field)
     assert spy.calls == []
+
+
+@pytest.mark.parametrize(("field", "refused", "plain"), LOOKALIKE_SPELLINGS)
+def test_lookalike_never_reaches_the_plain_location(
+    call, spy, dynamodb, caplog, field, refused, plain
+):
+    plain_request = event(with_address(**lookalike_address(field, plain)))
+    status, minted, _ = call(plain_request)
+    assert status == 201
+    spy.calls.clear()
+    caplog.clear()
+
+    with caplog.at_level(logging.DEBUG):
+        status, body, _ = call(
+            event(
+                with_address(**lookalike_address(field, refused))
+                | {"include_candidates": True}
+            )
+        )
+    assert (status, body["error"]["code"]) == (422, "INVALID_ADDRESS")
+    assert spy.calls == []  # nothing looked up, suggested or written
+    assert dynamodb.scan(TableName=TABLE_NAME)["Count"] == 2  # one lock, one location
+    assert minted["location_id"] not in json.dumps(body)
+    assert len(caplog.records) == 1
+    # json.dumps escapes non-ASCII text, so look for both forms of it.
+    exposed = json.dumps(body) + caplog.text
+    for private in (refused, json.dumps(refused)[1:-1], plain, "Example", "32601"):
+        if len(private) > 2:  # "US" and "FL" are also ordinary message text
+            assert private not in exposed
+
+    status, found, _ = call(plain_request)
+    assert (status, found["location_id"]) == (200, minted["location_id"])
 
 
 # -- failure ----------------------------------------------------------------

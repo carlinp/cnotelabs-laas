@@ -58,15 +58,66 @@ each line of output.
 
 ### Chapter 4: Unicode text versus bytes
 
-- **Code:** `_fold`; `canonical.encode("utf-8")` in `CanonicalIdentity.of`.
-  **Test:** `test_unsafe_or_unsupported_input_is_refused`
-- **Observed:** `Peña` becomes `PENA`. `123½` is refused.
-- **Why:** NFD splits `ñ` into a letter and an accent. NFKD would also rewrite
-  `½` as `1⁄2`, turning house number 123½ into 1231⁄2.
+- **Code:** `_to_ascii_upper`; `canonical.encode("utf-8")` in
+  `CanonicalIdentity.of`. **Tests:**
+  `test_lookalike_is_refused_and_its_plain_spelling_accepted`,
+  `test_lookalike_never_reaches_the_plain_location`
+
+**Worked example: how two apartments got one ID.** This bug was real. It was in
+the first version of `normalization.py`.
+
+1. *One character, two spellings.* `Ḃ` can be one code point, or a `B` followed
+   by a combining dot. They look the same and are different strings:
+
+   ```python
+   >>> one, two = "4\u1e02", "4B\u0307"
+   >>> one == two, len(one), len(two)
+   (False, 2, 3)
+   >>> one.encode("utf-8"), two.encode("utf-8")
+   (b'4\xe1\xb8\x82', b'4B\xcc\x87')
+   ```
+
+2. *A normalization form picks one spelling.* NFC composes and NFD splits.
+   Nothing is lost here, and you can convert back:
+
+   ```python
+   >>> from unicodedata import combining, normalize
+   >>> normalize("NFC", two) == one, normalize("NFD", one) == two
+   (True, True)
+   ```
+
+3. *Dropping the marks is different.* The old code did this next:
+
+   ```python
+   >>> "".join(c for c in normalize("NFD", one) if not combining(c))
+   '4B'
+   ```
+
+   Apartment `4Ḃ` is now `4B`. No later code can undo that, because nothing in
+   `'4B'` says a mark was ever there. `_verify_nothing_lost` ran after this step,
+   so it compared `4B` with `4B` and approved.
+
+4. *The fix is to look first.* `_to_ascii_upper` checks the original text and
+   raises `InvalidAddressError`. Text that passes is ASCII, so it has only one
+   Unicode spelling.
+
+5. *Text becomes bytes at the very end.* SHA-256 works on bytes, so the canonical
+   text is encoded as UTF-8 and then hashed. A hash faithfully fingerprints
+   whatever it is given. Hashing damaged text gives a perfect fingerprint of the
+   wrong address.
+
+- **Normalizing is not verifying.** Normalization says that two strings spell the
+  same characters. It cannot say that two spellings name the same street. Only
+  an authority on addresses could, and this project does not consult one.
+- **Why refuse?** A refused caller knows about it and can act. A wrong match
+  returns 200 and someone else's location ID, and nobody notices.
+- **Another trap:** NFKD rewrites `½` as `1⁄2`, turning house number 123½ into
+  1231⁄2. `"ß".upper()` is `"SS"`, so the check comes before `upper()`.
 - **`hash()` is not a fingerprint.** Two runs of Python gave
   `hash('32601')` as `7893177609135780446` and then `3214715960342828165`. The
   SHA-256 began `20d70708103e` both times.
-- **Be able to explain:** why SHA-256 takes bytes and not text.
+- **Be able to explain:** why SHA-256 takes bytes and not text, and why using NFC
+  alone would not decide whether `Peña` and `Pena` are the same street.
 
 ### Chapter 5: Data class builders
 
@@ -122,6 +173,19 @@ AWS lists these domains for the exam in use since December 1, 2026
 | Security, 26% | `AWS_IAM` route and least-privilege role in the template (`test_stack.py`); no addresses in logs (`test_handler.py`) | A signed call accepted and an unsigned one refused; the role working in practice |
 | Testing and Deployment, 22% | Mocks and stubs, an ARM64 ZIP, CDK synthesis (`test_package.py`, `test_stack.py`) | Bootstrap, deploy, rollback |
 | Troubleshooting and Optimization, 22% | Structured logs, error classes, operation counts | CloudWatch Logs Insights, metrics, memory tuning |
+
+The accent correction (Chapter 4 above) touches several of these topics, all
+seen locally only:
+
+- **Validation:** bad input stops with a 422 before any DynamoDB call.
+- **Idempotent resolution:** repeating a valid request returns the same ID. That
+  is only safe if different addresses never share a key.
+- **Conditional transactions:** they guarantee one location per key. They cannot
+  tell that the key itself is wrong, so this bug passed through them.
+- **Test coverage:** 213 tests passed with the bug present. None tried an accent
+  in a unit.
+- **Build verification:** the new source gave the ZIP a new hash. In the
+  template, only the line that names the ZIP changed.
 
 AI-assisted development is a new exam topic, and this project is an example. An
 AI wrote the code, and tests, deliberate breakage and independent review check
