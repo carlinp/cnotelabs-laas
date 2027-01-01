@@ -41,6 +41,7 @@ To inspect the AWS resources, open
 | File | Job |
 |---|---|
 | `src/location_model.py` | The domain: addresses, identity, location. No AWS. |
+| `src/address_v2.py` | The V2 submission, and its strict mapping to V1 |
 | `src/normalization.py` | Turns a submitted address into a standard one, or refuses |
 | `src/matching.py` | Scores similar addresses, for advice only |
 | `src/resolver.py` | The steps: look up, optionally suggest, mint |
@@ -137,6 +138,44 @@ and 50 for `city`. Only the 50 states and DC are supported.
 Addresses containing accents or apostrophes, such as `Peña` or `O'Brien`, get a
 422. Those are real names. This version refuses them because it cannot tell
 whether the plain spelling is the same place. See [docs/design.md](docs/design.md).
+
+### Version 2 (local only)
+
+`POST /v2/locations/resolve` can *represent* an address in any country. It can
+*resolve* only the US addresses that V1 supports. The handler accepts it, but
+`app.py` does not define the route yet, so a deployed stack would not offer it.
+
+```json
+{
+  "address": {
+    "address_lines": ["123 Example Street", "Apt 4B"],
+    "city": "Example City",
+    "territory": "US-FL",
+    "postal_code": "32601",
+    "country_code": "US",
+    "location_qualifier": "DE",
+    "location_identifier": "0042",
+    "source_context": "partner-A"
+  }
+}
+```
+
+Every field may be `null` or left out of the request. What cannot be resolved
+gets a 422:
+
+| Code | Meaning |
+|---|---|
+| `INSUFFICIENT_ADDRESS` | A needed part is missing. A country is never assumed. |
+| `UNSUPPORTED_ADDRESS` | Another country, or more than two lines that are not blank |
+| `INVALID_ADDRESS` | The V1 rules refused it |
+
+- `territory` may be `FL` or `US-FL`.
+- The same address gets the same location ID from V1 and V2.
+- The last three fields are another system's name for the place. They never
+  affect the ID, and you cannot look up a location by them.
+- **V2-only data is not stored.** Once the request has been read, every response
+  returns it as `submission`, with `"submission_stored": false`. Keep it
+  yourself if you need it.
 
 ## What is stored
 

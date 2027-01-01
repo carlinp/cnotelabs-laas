@@ -10,13 +10,14 @@ import json
 import logging
 import os
 from collections.abc import Callable
-from dataclasses import asdict
+from dataclasses import asdict, fields
 from functools import cache
 from typing import Any
 
 import boto3
 from botocore.config import Config
 
+from address_v2 import V2_FIELD_NAMES, SubmittedAddressV2, to_v1
 from errors import (
     DependencyError,
     DependencyUnavailableError,
@@ -37,8 +38,12 @@ from resolver import (
 
 MAX_BODY_BYTES = 4096
 
+# Every other route is V1, as before V2 existed.
+V2_ROUTE_KEY = "POST /v2/locations/resolve"
+
 _REQUIRED_FIELDS = frozenset({"address1", "city", "state", "postal_code", "country"})
 _OPTIONAL_FIELDS = frozenset({"address2"})
+_V2_FIELDS = frozenset(field.name for field in fields(SubmittedAddressV2))
 
 _STATUS_CODES = {
     ResolutionStatus.MINTED_NEW: 201,
@@ -94,18 +99,29 @@ def handle(
 ) -> Response:
     """Process one request. Dependencies are arguments, so tests need no AWS."""
     log: dict[str, Any] = {"event": "resolve_location", "request_id": request_id}
+    is_v2 = isinstance(event, dict) and event.get("routeKey") == V2_ROUTE_KEY
+    submission: SubmittedAddressV2 | None = None
+    if is_v2:
+        log["api_version"] = "v2"
     try:
         log["api_request_id"] = _api_request_id(event)
-        submitted, include_candidates = parse_request(event)
+        if is_v2:
+            submission, include_candidates = parse_request_v2(event)
+            submitted = to_v1(submission)
+        else:
+            submitted, include_candidates = parse_request(event)
         resolution = resolver_provider().resolve(
             submitted, include_candidates=include_candidates, time_left=time_left
         )
         log |= _describe(resolution)
         response = _json_response(
-            _STATUS_CODES[resolution.status], resolution_to_json(resolution)
+            _STATUS_CODES[resolution.status],
+            resolution_to_json(resolution) | _submission_to_json(submission),
         )
     except LocationServiceError as error:
-        response = _error_response(error, request_id)
+        if is_v2 and isinstance(error, InvalidAddressError):
+            error.field = V2_FIELD_NAMES.get(error.field, error.field)
+        response = _error_response(error, request_id, submission)
         log["error_class"] = type(error).__name__
         if isinstance(error, InvalidAddressError):
             log["field"] = error.field
@@ -117,7 +133,7 @@ def handle(
             }
     except Exception as error:  # noqa: BLE001 - the last line of defense
         # Log the type only. The message or traceback could quote an address.
-        response = _error_response(error, request_id)
+        response = _error_response(error, request_id, submission)
         log["error_class"] = type(error).__name__
 
     status_code = log["status_code"] = response["statusCode"]
@@ -134,6 +150,32 @@ def parse_request(event: dict[str, Any]) -> tuple[SubmittedAddress, bool]:
 
     Whether the address makes sense is decided later, and reported as 422.
     """
+    address, include_candidates = _parse_envelope(event)
+    if missing := _REQUIRED_FIELDS - address.keys():
+        raise MalformedRequestError(f"address is missing: {', '.join(sorted(missing))}")
+    _refuse_unknown_fields(address, _REQUIRED_FIELDS | _OPTIONAL_FIELDS)
+    for name, value in address.items():
+        if not isinstance(value, str):
+            raise MalformedRequestError(f"address.{name} must be a string")
+    return SubmittedAddress(**address), include_candidates
+
+
+def parse_request_v2(event: dict[str, Any]) -> tuple[SubmittedAddressV2, bool]:
+    """The same for V2, where any field may be null or left out."""
+    address, include_candidates = _parse_envelope(event)
+    _refuse_unknown_fields(address, _V2_FIELDS)
+    values = {name: value for name, value in address.items() if value is not None}
+    lines = values.pop("address_lines", [])
+    if not isinstance(lines, list) or not all(isinstance(line, str) for line in lines):
+        raise MalformedRequestError("address.address_lines must be a list of strings")
+    for name, value in values.items():
+        if not isinstance(value, str):
+            raise MalformedRequestError(f"address.{name} must be a string or null")
+    # A frozen object holding a list could still be changed through the list.
+    return SubmittedAddressV2(address_lines=tuple(lines), **values), include_candidates
+
+
+def _parse_envelope(event: dict[str, Any]) -> tuple[dict[str, Any], bool]:
     payload = _load_json(_read_body(event))
     if not isinstance(payload, dict):
         raise MalformedRequestError("body must be a JSON object")
@@ -147,15 +189,13 @@ def parse_request(event: dict[str, Any]) -> tuple[SubmittedAddress, bool]:
     address = payload.get("address")
     if not isinstance(address, dict):
         raise MalformedRequestError("address must be a JSON object")
-    if missing := _REQUIRED_FIELDS - address.keys():
-        raise MalformedRequestError(f"address is missing: {', '.join(sorted(missing))}")
-    if unknown := address.keys() - _REQUIRED_FIELDS - _OPTIONAL_FIELDS:
+    return address, include_candidates
+
+
+def _refuse_unknown_fields(address: dict[str, Any], known: frozenset[str]) -> None:
+    if unknown := address.keys() - known:
         # Counted, not quoted: a misplaced value could be personal data.
         raise MalformedRequestError(f"address has {len(unknown)} unknown field(s)")
-    for name, value in address.items():
-        if not isinstance(value, str):
-            raise MalformedRequestError(f"address.{name} must be a string")
-    return SubmittedAddress(**address), include_candidates
 
 
 def _read_body(event: dict[str, Any]) -> bytes:
@@ -232,7 +272,20 @@ def _discovery_to_json(
     }
 
 
-def _error_response(error: Exception, request_id: str) -> Response:
+def _submission_to_json(submission: SubmittedAddressV2 | None) -> dict[str, Any]:
+    """Give a V2 caller its own input back, because nothing here stores it.
+
+    This goes into the response body only, never into a log or a message. V1
+    has no submission to return, so its responses do not change.
+    """
+    if submission is None:
+        return {}
+    return {"submission": asdict(submission), "submission_stored": False}
+
+
+def _error_response(
+    error: Exception, request_id: str, submission: SubmittedAddressV2 | None
+) -> Response:
     detail: dict[str, Any]
     headers: dict[str, str] = {}
     match error:
@@ -242,7 +295,7 @@ def _error_response(error: Exception, request_id: str) -> Response:
         case InvalidAddressError():
             status_code = 422
             detail = {
-                "code": "INVALID_ADDRESS",
+                "code": error.code,
                 "field": error.field,
                 "message": str(error),
             }
@@ -263,6 +316,7 @@ def _error_response(error: Exception, request_id: str) -> Response:
             status_code = 500
             detail = {"code": "INTERNAL_ERROR", "message": "an internal error occurred"}
     body = {"error": detail, "request_id": request_id}
+    body |= _submission_to_json(submission)
     return _json_response(status_code, body, headers)
 
 

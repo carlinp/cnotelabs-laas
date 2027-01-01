@@ -106,6 +106,50 @@ and a migration plan.
 When unsure, v1 keeps addresses apart or rejects them. Two IDs for one place can
 be reconciled later. One ID for two places has already mixed up their data.
 
+## Version 2: represent more, resolve the same
+
+V2 accepts ordered address lines, optional parts, any country code and an outside
+system's reference to the place. `address_v2.to_v1` turns that into a V1
+`SubmittedAddress` or refuses. Everything after that is V1 code, unchanged.
+
+Three versions are separate things:
+
+| Version | Now | Changes when |
+|---|---|---|
+| API | `/v1` and `/v2` | The request or response changes |
+| Stored shape | One shape, no version number | An item's attributes change |
+| Identity | `v1` | The meaning of "same address" changes |
+
+V2 changed only the first.
+
+**The mapping loses nothing or refuses.** Two lines become `address1` and
+`address2`. Blank lines are skipped. A third line is refused, not joined or cut.
+`US-FL` becomes `FL`. Names such as `Florida` are refused.
+
+**External references stay out of identity.** In X12, a qualifier such as `DE`
+or `WH` says what kind of location it is, and its meaning depends on the partner
+and the version. An identifier means nothing without its source. We treat all
+three fields as the source's claim: no lookup, no uniqueness, no mapping.
+
+**V2-only data is returned, not stored.** If V2 creates a location,
+`first_submission` holds the derived V1 form, so `US-FL` is stored as `FL`. The
+item does not say which version created it.
+
+If that data must be stored later, it needs a new *top-level* attribute. The
+reader ignores those. An extra key inside `first_submission` would reach
+`SubmittedAddress(**...)` and make older code report the item as malformed. Even
+then it would describe only the request that created the location, and would not
+be a history of references.
+
+**Nothing can erase data by rewriting an item**, because nothing rewrites items.
+Both writes are insert-only. An update path would change that.
+
+**Routing.** The handler uses V2 only for `POST /v2/locations/resolve`, and
+treats everything else as V1. Older code answers a V2 body with 400 and writes
+nothing. A weighted Lambda alias cannot choose by request format, so V2 traffic
+must not be enabled until every live version understands it. Adding the route
+to `app.py` is a later decision.
+
 ## DynamoDB
 
 **Why two items?** DynamoDB enforces uniqueness only on primary keys, and a
@@ -217,6 +261,8 @@ addresses, request bodies, exception messages or tracebacks.
   apostrophe.
 - **Callers may work around a refusal** by typing `Pena` for `Peña`. The service
   then stores what they typed and cannot know that anything was changed.
+- **V2 is not global resolution.** Other countries, US territories and company or
+  attention lines can be sent but not resolved.
 - **City, state and ZIP are not cross-checked.**
 - **The parser is statistical.** A checked result can still be labeled oddly:
   `123 South West Example St` becomes `123 S WEST EXAMPLE ST`. No text is lost,

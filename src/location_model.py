@@ -39,7 +39,11 @@ _FRACTION_PATTERN = re.compile(r"[0-9]+/[0-9]+")
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SubmittedAddress:
-    """An address exactly as a caller sent it, before any interpretation."""
+    """A submission in V1 form, before any normalization.
+
+    From a V1 request these are the caller's exact values. From a V2 request
+    they are derived: ``address_v2.to_v1`` turns US-FL into FL, for example.
+    """
 
     address1: str
     address2: str | None = None

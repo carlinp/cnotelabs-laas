@@ -5,6 +5,7 @@ $python = Join-Path $root '.venv\Scripts\python.exe'
 $groups = @(
     @('tests/test_model_normalization.py', 'tests/test_matching.py'),
     @('tests/test_repository.py', 'tests/test_resolver.py', 'tests/test_handler.py'),
+    @('tests/test_address_v2.py'),
     @('tests/test_stack.py'),
     @('tests/test_package.py')
 )

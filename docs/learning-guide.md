@@ -10,14 +10,16 @@ Read each source file next to its tests. Later files use earlier ones.
 1. **`src/location_model.py`**: start with `StandardizedAddress`. It is a value
    that checks itself. Try it in the REPL (see the README).
 2. **`src/errors.py`**: the ways things go wrong. It is one page long.
-3. **`src/normalization.py`**: read `standardize`, then `_verify_nothing_lost`.
-4. **`src/matching.py`**: pure functions and a generator expression.
-5. **`src/resolver.py`**: read `LocationResolver.resolve`. It is the whole
+3. **`src/address_v2.py`**: how a new request format reuses the old rules. You can
+   leave it until the end.
+4. **`src/normalization.py`**: read `standardize`, then `_verify_nothing_lost`.
+5. **`src/matching.py`**: pure functions and a generator expression.
+6. **`src/resolver.py`**: read `LocationResolver.resolve`. It is the whole
    application in one method.
-6. **`src/repository.py`**: read `find_exact`, then `claim`. This is the hardest
+7. **`src/repository.py`**: read `find_exact`, then `claim`. This is the hardest
    file. Keep the failure table in `design.md` open beside it.
-7. **`src/location_resolver.py`**: `handle` turns HTTP into a call and back.
-8. **`scripts/build_lambda.py`**, then **`app.py`**: how it becomes a ZIP and a
+8. **`src/location_resolver.py`**: `handle` turns HTTP into a call and back.
+9. **`scripts/build_lambda.py`**, then **`app.py`**: how it becomes a ZIP and a
    set of AWS resources. Compare `app.py` with the synthesized template.
 
 Then run `python examples\trace_requests.py` and find the line of code behind
@@ -142,6 +144,53 @@ the first version of `normalization.py`.
 - **Watch out:** `frozen` is shallow. A frozen dataclass that held a list would
   still have a list anyone could change. Ours hold only immutable values.
 - **Be able to explain:** the difference between an entity and a value object.
+
+**Worked example: from a JSON list to a safe value.** Start Python in `src`, as
+the README shows.
+
+1. *JSON has lists and no tuples.*
+
+   ```python
+   >>> import json
+   >>> from dataclasses import replace
+   >>> from address_v2 import SubmittedAddressV2, to_v1
+   >>> data = json.loads('{"address_lines": ["123 Example Street", "Apt 4B"], "city": "Example City", "territory": "US-FL", "postal_code": "32601", "country_code": "US"}')
+   >>> type(data["address_lines"])
+   <class 'list'>
+   ```
+
+2. *Python does not check type hints.* This is accepted, and the "frozen" object
+   can then be changed through its list:
+
+   ```python
+   >>> unsafe = SubmittedAddressV2(**data)
+   >>> unsafe.address_lines.append("Oops")
+   >>> unsafe.address_lines
+   ['123 Example Street', 'Apt 4B', 'Oops']
+   ```
+
+3. *So convert at the boundary*, as `parse_request_v2` does:
+
+   ```python
+   >>> data["address_lines"] = ("123 Example Street", "Apt 4B")
+   >>> first = SubmittedAddressV2(**data, location_qualifier="DE", source_context="partner-A")
+   >>> first.address_lines[1]
+   'Apt 4B'
+   ```
+
+4. *Different submissions, same place.*
+
+   ```python
+   >>> second = replace(first, location_qualifier="WH", source_context="partner-B")
+   >>> first == second, to_v1(first) == to_v1(second)
+   (False, True)
+   >>> to_v1(first).state
+   'FL'
+   ```
+
+- **Tests:** `test_different_references_are_different_submissions`,
+  `test_v2_submission_is_immutable_and_hashable`
+- **Be able to explain:** why `hash(unsafe)` raises `TypeError`.
 
 ### Later chapters, where the code uses them
 

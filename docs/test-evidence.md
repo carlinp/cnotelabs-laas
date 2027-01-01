@@ -1,12 +1,12 @@
 # Test evidence
 
-Recorded December 30, 2026 on Windows 11 (AMD64) with Python 3.12.10, pytest
+Recorded December 30, 2026 and January 1, 2027 on Windows 11 (AMD64) with Python 3.12.10, pytest
 9.2.0, moto 5.2.7, boto3/botocore 1.45.10, aws-cdk-lib 2.280.1 and Node 26.15.1.
 
 ## Result
 
-`.\scripts\test.ps1`: **304 passed, 0 failed, 0 skipped.**
-Before the accent correction there were 213.
+`.\scripts\test.ps1`: **376 passed, 0 failed, 0 skipped.**
+There were 213 before the accent correction and 304 before V2.
 
 | File | Tests | What does the work |
 |---|---|---|
@@ -15,8 +15,39 @@ Before the accent correction there were 213.
 | `test_repository.py` | 40 | moto; botocore Stubber for one request-shape test |
 | `test_resolver.py` | 19 | In-memory test double; moto where storage matters |
 | `test_handler.py` | 68 | Real handler and normalizer, on moto |
+| `test_address_v2.py` | 72 | Real handler and normalizer, on moto; V1 and V2 together |
 | `test_stack.py` | 8 | Real CDK synthesis, with a placeholder ZIP |
 | `test_package.py` | 8 | The real ZIP, inspected but not run |
+
+## Version 2
+
+Recorded January 1, 2027, on uncommitted changes to commit `fb63e5d`. No existing
+test was changed, and all 304 still pass.
+
+**V1 did not move.** 6,000 random V1 requests, valid and not, went through the
+code of `fb63e5d` and the new code. Responses and log lines were identical, byte
+for byte. The normalizer, resolver, matching and storage modules were not edited.
+
+**Old and new code read each other's items.** The code of `fb63e5d` found a
+location stored by V2, and the new code found one stored by `fb63e5d`. Both
+returned the right ID and could read the index entry.
+
+**Deliberate breakage.** Each change was made in a copy, and tests caught it.
+
+| Change | Tests that failed |
+|---|---|
+| Assume US when the country is missing | 8 |
+| Ignore a third address line | 2 |
+| Do not turn `US-FL` into `FL` | 4 |
+| Match `US-` with `re.IGNORECASE` | 1 |
+| Treat V2 requests as V1 | 23 |
+| Claim that the submission was stored | 12 |
+
+**Real concurrency, on DynamoDB Local 3.3.1.** In each of 25 rounds, four V1 and
+four V2 callers sent the same new address at once. Every round gave one 201, seven
+200s and one ID. V2 won 11 rounds. This is a local server, not AWS.
+
+**Template.** Only the line naming the ZIP changed. There is no V2 route in it.
 
 ## The accent and apostrophe correction (`guard-2`)
 
@@ -39,7 +70,7 @@ refused. `test_fingerprints_from_guard_1_are_unchanged` pins five examples.
 
 ## Other checks
 
-Repeated with `guard-2`: skipping `_verify_nothing_lost` (still 7 failures), the
+Repeated with `guard-2`, before V2: skipping `_verify_nothing_lost` (still 7 failures), the
 repeat build, and synthesis with `python app.py`. In the template, only the line
 naming the ZIP changed. The other results below were recorded with `guard-1`.
 

@@ -16,9 +16,23 @@ class MalformedRequestError(LocationServiceError):
 class InvalidAddressError(LocationServiceError):
     """The request is well formed, but the address is unsupported or unsafe."""
 
+    code = "INVALID_ADDRESS"  # what API callers see
+
     def __init__(self, field: str, message: str) -> None:
         super().__init__(message)
         self.field = field
+
+
+class InsufficientAddressError(InvalidAddressError):
+    """Parts that we refuse to guess, such as the country, are missing (V2)."""
+
+    code = "INSUFFICIENT_ADDRESS"
+
+
+class UnsupportedAddressError(InvalidAddressError):
+    """V2 can represent this address, but this service cannot resolve it."""
+
+    code = "UNSUPPORTED_ADDRESS"
 
 
 class DependencyError(LocationServiceError):
