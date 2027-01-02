@@ -1,12 +1,13 @@
 # Test evidence
 
-Recorded December 30, 2026 and January 1, 2027 on Windows 11 (AMD64) with Python 3.12.10, pytest
+Recorded December 30, 2026 to January 2, 2027 on Windows 11 (AMD64) with Python 3.12.10, pytest
 9.2.0, moto 5.2.7, boto3/botocore 1.45.10, aws-cdk-lib 2.280.1 and Node 26.15.1.
 
 ## Result
 
-`.\scripts\test.ps1`: **376 passed, 0 failed, 0 skipped.**
-There were 213 before the accent correction and 304 before V2.
+`.\scripts\test.ps1`: **398 passed, 0 failed, 0 skipped.**
+There were 213 before the accent correction, 304 before V2 and 376 before the
+local HTTP adapter.
 
 | File | Tests | What does the work |
 |---|---|---|
@@ -16,8 +17,35 @@ There were 213 before the accent correction and 304 before V2.
 | `test_resolver.py` | 19 | In-memory test double; moto where storage matters |
 | `test_handler.py` | 68 | Real handler and normalizer, on moto |
 | `test_address_v2.py` | 72 | Real handler and normalizer, on moto; V1 and V2 together |
+| `test_local_http.py` | 22 | Real sockets on 127.0.0.1 and the real handler; in-memory store, moto for the table |
 | `test_stack.py` | 8 | Real CDK synthesis, with a placeholder ZIP |
 | `test_package.py` | 8 | The real ZIP, inspected but not run |
+
+## The local HTTP adapter
+
+Recorded January 2, 2027, on uncommitted changes to commit `d7897cb`. Nothing in
+`src/` or `app.py` changed, so the ZIP was not rebuilt.
+
+`curl.exe` sent these to `scripts/local_http.py`, with DynamoDB Local 3.3.1 and a
+new, empty `LaaSPractice` table:
+
+| Request | Answer |
+|---|---|
+| `resolve-v1.json` to V1 | 201, a new ID |
+| `resolve-v2.json` to V2 | 200, the same ID |
+| `resolve-v1.json` to V1 again | 200, the same ID |
+| `resolve-v1.json` to V2 | 400 `MALFORMED_REQUEST` |
+| V2 with country `CA` | 422 `UNSUPPORTED_ADDRESS` |
+| `/v3/locations/resolve`, and `GET` on V1 | 404; the handler logged nothing |
+| A 3 MB body | 400 from the handler's own 4,096-byte rule |
+
+Afterwards the table held one lock and one location. A second copy of the adapter
+reported that the port was in use. It also refused to start with another endpoint
+or table name in its environment, or with nothing at the database address.
+
+A breakpoint in `handle`, set through VS Code's debugger package, stopped there.
+After a 12-second pause the request still got its 200. Postman and the VS Code
+window itself were not tried.
 
 ## Version 2
 

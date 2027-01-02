@@ -1,0 +1,10 @@
+{
+  "address": {
+    "address1": "123 Example Street",
+    "address2": "Apt 4B",
+    "city": "Example City",
+    "state": "FL",
+    "postal_code": "32601",
+    "country": "US"
+  }
+}

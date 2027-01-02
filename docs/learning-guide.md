@@ -3,6 +3,170 @@
 This guide connects the working code to *Fluent Python*, 2nd edition, and to the
 DVA-C03 exam. Every example is real source with a test you can run.
 
+**Start here:** [Submit a payload locally](#submit-a-payload-locally-v1-and-v2) |
+[Reading order](#reading-order) | [Fluent Python map](#fluent-python-map) |
+[DVA-C03 map](#dva-c03-map) | [Practice](#practice-when-you-are-ready)
+
+## Submit a payload locally: V1 and V2
+
+Send real JSON over HTTP to the real handler, on your own computer. There is no
+AWS account, login or cost. Nothing in this project is deployed.
+
+```
+ curl.exe or Postman
+        |  HTTP, 127.0.0.1:8080
+ scripts/local_http.py      turns HTTP into an event, and the answer into HTTP
+        |  lambda_handler(event, context)
+ src/location_resolver.py   the same code Lambda would run
+        |  boto3, 127.0.0.1:8000
+ DynamoDB Local             table LaaSPractice, in memory
+```
+
+| File | What it is |
+|---|---|
+| [resolve-v1.json](../examples/payloads/resolve-v1.json) | A V1 request |
+| [resolve-v2.json](../examples/payloads/resolve-v2.json) | The same address as a V2 request |
+| [local_http.py](../scripts/local_http.py) | The adapter. Development only. |
+
+### Start, in three terminals
+
+These steps assume DynamoDB Local is already set up in
+`C:\aws_tools`. In VS Code, **Terminal > New Terminal** opens each one.
+
+**1. The database.** Skip this if it is already running.
+
+```powershell
+C:\aws_tools\dynamodb-local\start-local.ps1
+```
+
+**2. The adapter.** You do not need to set any variables or activate `.venv`.
+
+```powershell
+cd C:\aws_laas
+.\.venv\Scripts\python scripts\local_http.py
+```
+
+Wait for the two `ready:` lines. The adapter creates the table if it is missing
+and keeps its items if it is not.
+
+**3. Your requests.** Type `curl.exe`, because in some PowerShell versions `curl`
+is another command. The `@` means "send this file".
+
+```powershell
+cd C:\aws_laas
+curl.exe -i -X POST http://127.0.0.1:8080/v1/locations/resolve -H "Content-Type: application/json" --data-binary "@examples/payloads/resolve-v1.json"
+curl.exe -i -X POST http://127.0.0.1:8080/v2/locations/resolve -H "Content-Type: application/json" --data-binary "@examples/payloads/resolve-v2.json"
+```
+
+**To stop**, press **Ctrl+C** in the adapter's terminal, then in the database's.
+
+**In the Postman desktop app:** choose `POST`, paste one of the two URLs, open
+**Body > raw > JSON**, paste the contents of the matching file, and press
+**Send**. Leave **Authorization** at "No Auth".
+
+### What comes back
+
+These are real answers from January 2, 2027, shortened. Your ID will differ.
+
+V1, with an empty table:
+
+```
+HTTP/1.1 201 Created
+
+{"status": "MINTED_NEW", "location_id": "cfe3095c-5ae9-4a81-8d19-9201f4e2d5ad", ...}
+```
+
+V2, sent next:
+
+```
+HTTP/1.1 200 OK
+
+{"status": "EXISTING_EXACT", "location_id": "cfe3095c-5ae9-4a81-8d19-9201f4e2d5ad", ...,
+ "submission": {"territory": "US-FL", "source_context": "partner-A", ...}, "submission_stored": false}
+```
+
+**The ID is the same** because both requests describe the same address. The table
+still holds one lock and one location.
+
+| Status | Meaning | Try it |
+|---|---|---|
+| 201 | New address, now stored | The first request, with an empty table |
+| 200 | Already known, same ID | Send it again, or use the other version |
+| 400 | The *shape* is wrong | Send `resolve-v1.json` to the V2 URL |
+| 422 | The shape is fine, but this *address* cannot be resolved | Send V2 with `"country_code": "CA"` |
+| 404 | No such route, so the handler never ran | Change `v2` to `v3` in the URL |
+
+- **V1** accepts supported US addresses only.
+- **V2** can *represent* an address in any country, but *resolves* only the US
+  addresses V1 supports. Canada is a 422, not a 400.
+- `location_qualifier`, `location_identifier` and `source_context` are another
+  system's name for the place. They do not affect the ID and are not stored. V2
+  only sends them back.
+
+### If something goes wrong
+
+| You see | Do this |
+|---|---|
+| `DynamoDB Local does not answer` | Start terminal 1, then the adapter again |
+| `cannot listen on 127.0.0.1:8080` | The adapter is already running, or another program has the port |
+| `... is set, but not to ...` | That terminal points somewhere else. Open a new one. |
+| 503 from a request | The database stopped. Start it again. |
+| 500 after restarting the database | The table is gone. Restart the adapter, which creates it. |
+| 200 when you expected 201 | The address is already stored. Use another unit number. |
+
+After a reboot or a power cut, do all three steps again. The table was in
+memory, so it starts empty and the first answer is 201.
+
+### Watch it run in the VS Code debugger
+
+1. Press Ctrl+C in the adapter's terminal, so that port 8080 is free.
+2. Run **Python: Select Interpreter** and choose the one in `.venv`.
+3. In `src/location_resolver.py`, find `submitted = to_v1(submission)` in
+   `handle`. Click left of its line number to set a breakpoint.
+4. Open `scripts/local_http.py`, press **F5** and choose
+   **Python Debugger**, then **Python File**.
+5. Send the V2 request. curl waits while the program is paused.
+6. Hover over `submission`. `territory` is `'US-FL'`, and `address_lines` is a
+   tuple, although JSON sent a list. Press **F10** and look at `submitted.state`.
+7. Press **F5** to continue, and curl prints the answer.
+
+**Pylance and the running program check different things.** Pylance reads type
+hints while you edit and never sees a request. Python ignores the hints when it
+runs. Only the `isinstance` checks in `parse_request` and `parse_request_v2` stop
+a wrong type: send `"city": 5` and the 400 comes from them. Pylance may also
+underline the `location_resolver` import in `local_http.py`, because that file
+adds `src` to the path only when it runs.
+
+### On your own
+
+Copy a payload, so that the original stays as it is:
+
+```powershell
+Copy-Item examples\payloads\resolve-v1.json $env:TEMP\my-v1.json
+code $env:TEMP\my-v1.json
+curl.exe -i -X POST http://127.0.0.1:8080/v1/locations/resolve -H "Content-Type: application/json" --data-binary "@$env:TEMP/my-v1.json"
+```
+
+Before each request, write down the status you expect and whether the ID will be
+new. Then explain any surprise from the code.
+
+1. Write the same address as `123 EXAMPLE ST.` and `apartment #4b`.
+2. Change the unit to `Apt 4C`.
+3. Remove `city`. Then put it back as `""`. Why are the two statuses different?
+4. In a copy of the V2 payload, change only `source_context`.
+
+### What this does not show
+
+The adapter is not API Gateway and this is not Lambda. There is no IAM or SigV4
+check, throttling, cold start, or real timeout: the remaining time always reads
+10 seconds, so a breakpoint cannot use it up. Anyone on this computer can call
+it, and it refuses connections from any other. `app.py` has no V2 route, so even
+a deployed stack would offer only V1.
+
+For the exam, this exercises the first domain, Development with AWS Services:
+HTTP contracts, JSON into Python objects, and DynamoDB errors turned into status
+codes.
+
 ## Reading order
 
 Read each source file next to its tests. Later files use earlier ones.
@@ -19,6 +183,7 @@ Read each source file next to its tests. Later files use earlier ones.
 7. **`src/repository.py`**: read `find_exact`, then `claim`. This is the hardest
    file. Keep the failure table in `design.md` open beside it.
 8. **`src/location_resolver.py`**: `handle` turns HTTP into a call and back.
+   [Send it a request](#submit-a-payload-locally-v1-and-v2) while you read.
 9. **`scripts/build_lambda.py`**, then **`app.py`**: how it becomes a ZIP and a
    set of AWS resources. Compare `app.py` with the synthesized template.
 

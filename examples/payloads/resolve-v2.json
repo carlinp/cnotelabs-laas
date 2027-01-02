@@ -1,0 +1,12 @@
+{
+  "address": {
+    "address_lines": ["123 Example Street", "Apt 4B"],
+    "city": "Example City",
+    "territory": "US-FL",
+    "postal_code": "32601",
+    "country_code": "US",
+    "location_qualifier": "DE",
+    "location_identifier": "0042",
+    "source_context": "partner-A"
+  }
+}

@@ -7,6 +7,7 @@ This is a learning project: a small, complete Python and AWS application meant
 to be read. It has been tested locally. **It has never been deployed.**
 
 New here? Follow the reading order in [docs/learning-guide.md](docs/learning-guide.md).
+Want to send it JSON? See [Submit a payload locally](#submit-a-payload-locally).
 
 ## Run it on Windows (PowerShell)
 
@@ -36,6 +37,30 @@ To run one test file, or tests matching a word:
 To inspect the AWS resources, open
 `cdk.out\LaasLocationService.template.json` after a build with `-Synth`.
 
+## Submit a payload locally
+
+With DynamoDB Local running on `127.0.0.1:8000`, start the adapter:
+
+```powershell
+.\.venv\Scripts\python scripts\local_http.py
+```
+
+Then, in a second terminal, from the project root:
+
+```powershell
+curl.exe -i -X POST http://127.0.0.1:8080/v1/locations/resolve -H "Content-Type: application/json" --data-binary "@examples/payloads/resolve-v1.json"
+curl.exe -i -X POST http://127.0.0.1:8080/v2/locations/resolve -H "Content-Type: application/json" --data-binary "@examples/payloads/resolve-v2.json"
+```
+
+The payloads are [resolve-v1.json](examples/payloads/resolve-v1.json) and
+[resolve-v2.json](examples/payloads/resolve-v2.json). They describe the same
+address, so both answers have the same location ID. The
+[learning guide](docs/learning-guide.md#submit-a-payload-locally-v1-and-v2)
+covers setup, Postman, the answers and debugging.
+
+The adapter is for development only. It has no authentication, listens only on
+this computer, and can use only the practice table on DynamoDB Local.
+
 ## What is in each file
 
 | File | Job |
@@ -49,9 +74,11 @@ To inspect the AWS resources, open
 | `src/location_resolver.py` | Lambda handler: HTTP and logging |
 | `src/errors.py` | The exceptions the other modules raise |
 | `app.py` | AWS resources, in CDK |
-| `scripts/` | Build the ZIP, run the tests |
-| `examples/` | A request trace, and a namedtuple comparison |
-| `tests/support.py` | Test doubles, including the only in-memory store |
+| `scripts/local_http.py` | Development only: HTTP requests to the handler |
+| `scripts/` (the rest) | Build the ZIP, run the tests |
+| `examples/payloads/` | A V1 and a V2 request, ready to send |
+| `examples/` (the rest) | A request trace, and a namedtuple comparison |
+| `tests/support.py` | Test doubles, the only in-memory store, and the local table schema |
 
 `errors.py`, `matching.py` and `examples/` are additions to the suggested
 layout. The first two keep unrelated reasons to change in separate files.

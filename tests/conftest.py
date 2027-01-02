@@ -6,7 +6,7 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from support import INDEX_NAME, TABLE_NAME, SpyClient
+from support import TABLE_NAME, TABLE_SCHEMA, SpyClient
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -59,28 +59,4 @@ def spy(dynamodb):
 
 
 def create_table(client) -> None:
-    client.create_table(
-        TableName=TABLE_NAME,
-        BillingMode="PAY_PER_REQUEST",
-        AttributeDefinitions=[
-            {"AttributeName": name, "AttributeType": "S"}
-            for name in ("PK", "SK", "GSI1PK", "GSI1SK")
-        ],
-        KeySchema=[
-            {"AttributeName": "PK", "KeyType": "HASH"},
-            {"AttributeName": "SK", "KeyType": "RANGE"},
-        ],
-        GlobalSecondaryIndexes=[
-            {
-                "IndexName": INDEX_NAME,
-                "KeySchema": [
-                    {"AttributeName": "GSI1PK", "KeyType": "HASH"},
-                    {"AttributeName": "GSI1SK", "KeyType": "RANGE"},
-                ],
-                "Projection": {
-                    "ProjectionType": "INCLUDE",
-                    "NonKeyAttributes": ["location_id", "standardized_address"],
-                },
-            }
-        ],
-    )
+    client.create_table(TableName=TABLE_NAME, **TABLE_SCHEMA)

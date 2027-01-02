@@ -14,6 +14,32 @@ from resolver import CandidatePage, Claim, TimeLeft
 TABLE_NAME = "laas-test"
 INDEX_NAME = "GSI1"
 
+# The same keys, index and projection as app.py. scripts/local_http.py uses it too.
+TABLE_SCHEMA: dict[str, Any] = {
+    "BillingMode": "PAY_PER_REQUEST",
+    "AttributeDefinitions": [
+        {"AttributeName": name, "AttributeType": "S"}
+        for name in ("PK", "SK", "GSI1PK", "GSI1SK")
+    ],
+    "KeySchema": [
+        {"AttributeName": "PK", "KeyType": "HASH"},
+        {"AttributeName": "SK", "KeyType": "RANGE"},
+    ],
+    "GlobalSecondaryIndexes": [
+        {
+            "IndexName": INDEX_NAME,
+            "KeySchema": [
+                {"AttributeName": "GSI1PK", "KeyType": "HASH"},
+                {"AttributeName": "GSI1SK", "KeyType": "RANGE"},
+            ],
+            "Projection": {
+                "ProjectionType": "INCLUDE",
+                "NonKeyAttributes": ["location_id", "standardized_address"],
+            },
+        }
+    ],
+}
+
 # (field, spelling that must be refused, the plain ASCII spelling it must never
 # be mistaken for). Escapes are used because "\u00f1" and "n\u0303" look the same
 # on screen. The first is one composed character, the second is a letter
